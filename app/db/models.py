@@ -61,6 +61,9 @@ class Complaint(Base):
     )
     # Storage path of the officer's proof photo, sent back to phone_number.
     resolved_photo_url: Mapped[str | None] = mapped_column(String(500))
+        # Why the officer rejected the complaint, sent to the citizen.
+    rejection_reason: Mapped[str | None] = mapped_column(String(1000))
+
 
 
 class Officer(Base):

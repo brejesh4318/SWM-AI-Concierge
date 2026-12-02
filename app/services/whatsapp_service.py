@@ -23,6 +23,10 @@ OFFICER_TEMPLATE_NAME = os.getenv(
     "OFFICER_TEMPLATE_NAME", "new_complaint_alert"
 )
 OFFICER_TEMPLATE_LANG = os.getenv("OFFICER_TEMPLATE_LANG", "en")
+# Same template but with an image header, used when the citizen sent a photo.
+OFFICER_PHOTO_TEMPLATE_NAME = os.getenv(
+    "OFFICER_PHOTO_TEMPLATE_NAME", "new_complaint_alert_photo"
+)
 
 WHATSAPP_API_URL = (
     f"https://graph.facebook.com/v26.0/"
@@ -190,6 +194,7 @@ async def send_template_message(
     name: str,
     language_code: str,
     body_params: list[str],
+    header_image: dict | None = None,
 ) -> dict:
     """Send an approved message template.
 
@@ -203,6 +208,8 @@ async def send_template_message(
         body_params: Values for {{1}}, {{2}}... in the template body, in
             order. Newlines are flattened and blanks become "-" because
             WhatsApp rejects both.
+        header_image: {"link": url} or {"id": media_id} for a template
+            with an image header, else None.
 
     Returns:
         The parsed JSON response from the WhatsApp API.
@@ -210,6 +217,29 @@ async def send_template_message(
     Raises:
         httpx.HTTPStatusError: If the API returns an error status.
     """
+
+    components = []
+
+    if header_image:
+        components.append(
+            {
+                "type": "header",
+                "parameters": [{"type": "image", "image": header_image}],
+            }
+        )
+
+    components.append(
+        {
+            "type": "body",
+            "parameters": [
+                {
+                    "type": "text",
+                    "text": " ".join(str(value).split()) or "-",
+                }
+                for value in body_params
+            ],
+        }
+    )
 
     payload = _envelope(recipient_phone)
 
@@ -219,18 +249,7 @@ async def send_template_message(
             "template": {
                 "name": name,
                 "language": {"code": language_code},
-                "components": [
-                    {
-                        "type": "body",
-                        "parameters": [
-                            {
-                                "type": "text",
-                                "text": " ".join(str(value).split()) or "-",
-                            }
-                            for value in body_params
-                        ],
-                    }
-                ],
+                "components": components,
             },
         }
     )
@@ -568,5 +587,48 @@ async def send_image_message(
     payload = _envelope(recipient_phone)
 
     payload.update({"type": "image", "image": image})
+
+    return await _send_whatsapp_payload(payload)
+
+
+async def send_officer_alert(
+    recipient_phone: str,
+    body: str,
+    image: dict | None = None,
+) -> dict:
+    """Send a complaint alert with Accept and Reject buttons.
+
+    Args:
+        recipient_phone: The officer's phone number.
+        body: The alert text (WhatsApp allows up to 1024 characters).
+        image: {"link": url} or {"id": media_id} to show the citizen's
+            photo above the text, or None.
+
+    Returns:
+        The parsed JSON response from the WhatsApp API.
+
+    Raises:
+        httpx.HTTPStatusError: If the API returns an error status.
+    """
+
+    interactive = {
+        "type": "button",
+        "body": {"text": body[:1024]},
+        "action": {
+            "buttons": _reply_buttons(
+                [
+                    {"id": "officer_accept", "title": "Accept"},
+                    {"id": "officer_reject", "title": "Reject"},
+                ]
+            ),
+        },
+    }
+
+    if image:
+        interactive["header"] = {"type": "image", "image": image}
+
+    payload = _envelope(recipient_phone)
+
+    payload.update({"type": "interactive", "interactive": interactive})
 
     return await _send_whatsapp_payload(payload)

@@ -21,6 +21,13 @@ def wa(monkeypatch):
     monkeypatch.setattr(os_, "send_template_message", stubs["template"])
     monkeypatch.setattr(os_, "send_image_message", stubs["image"])
     monkeypatch.setattr(os_, "save_whatsapp_photo", stubs["photo"])
+    monkeypatch.setattr(os_, "send_officer_alert", stubs["text"])
+    monkeypatch.setattr(
+        os_,
+        "signed_photo_url",
+        AsyncMock(return_value="https://example.test/photo.jpg"),
+    )
+
     return stubs
 
 
@@ -205,4 +212,103 @@ async def test_citizen_notice_failure_is_swallowed(session, officer, wa):
     await os_.handle_officer_message(
         session, officer, image_msg(c.reference_no)
     )
+    assert c.officer_status == "resolved"
+
+
+# ---------- resend_alert_as_template ----------
+
+
+async def test_failed_alert_is_resent_as_template(session, officer, wa):
+    c = await filed(session)
+    c.notification_wamid = "wamid.FAILED"
+    await session.commit()
+
+    await os_.resend_alert_as_template(session, "wamid.FAILED")
+
+    wa["template"].assert_awaited_once()
+    assert c.notification_wamid == "wamid.TPL"
+
+
+async def test_failed_alert_not_resent_once_handled(session, officer, wa):
+    c = await filed(session)
+    c.notification_wamid = "wamid.FAILED"
+    c.officer_status = "accepted"
+    await session.commit()
+
+    await os_.resend_alert_as_template(session, "wamid.FAILED")
+    await os_.resend_alert_as_template(session, "wamid.UNKNOWN")
+
+    wa["template"].assert_not_awaited()
+
+
+# ---------- Accept / Reject buttons ----------
+
+
+def button_msg(label, wamid="wamid.N"):
+    return {
+        "type": "button",
+        "button": {"payload": label, "text": label},
+        "context": {"id": wamid},
+    }
+
+
+async def test_accept_does_not_resolve(session, officer, wa):
+    c = await filed(session)
+    c.notification_wamid = "wamid.N"
+    await session.commit()
+
+    await os_.handle_officer_message(session, officer, button_msg("Accept"))
+
+    assert c.officer_status == "accepted"
+    assert c.resolved_at is None
+    wa["image"].assert_not_awaited()
+
+
+async def test_reject_asks_reason_then_tells_citizen(session, officer, wa):
+    c = await filed(session)
+    c.notification_wamid = "wamid.N"
+    await session.commit()
+
+    await os_.handle_officer_message(session, officer, button_msg("Reject"))
+    assert c.officer_status == "awaiting_reason"
+
+    await os_.handle_officer_message(
+        session, officer, text_msg("Not in my ward")
+    )
+
+    assert c.officer_status == "rejected"
+    assert c.rejection_reason == "Not in my ward"
+    assert wa["text"].await_args_list[-1].args[0] == c.phone_number
+    assert "Not in my ward" in wa["text"].await_args_list[-1].args[1]
+
+
+async def test_button_tap_routes_to_officer(session, officer):
+    assert await os_.is_officer_reply(
+        session, officer, button_msg("Accept", "wamid.ANY"), S.START
+    )
+
+
+# ---------- photo required when the citizen sent one ----------
+
+
+async def test_text_reply_refused_when_citizen_sent_photo(session, officer, wa):
+    c = await filed(session, photo_media_id="918/abc.jpeg")
+    c.notification_wamid = "wamid.N"
+    await session.commit()
+
+    await os_.handle_officer_message(
+        session, officer, text_msg("done", context={"id": "wamid.N"})
+    )
+
+    assert c.officer_status == "pending"
+    assert "photo" in wa["text"].await_args.args[1]
+
+
+async def test_photo_reply_resolves_when_citizen_sent_photo(session, officer, wa):
+    c = await filed(session, photo_media_id="918/abc.jpeg")
+
+    await os_.handle_officer_message(
+        session, officer, image_msg(c.reference_no)
+    )
+
     assert c.officer_status == "resolved"

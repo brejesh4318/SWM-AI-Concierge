@@ -227,6 +227,8 @@ async def summary(session: AsyncSession = Depends(get_session)):
         )
 
     resolved = await count_where(Complaint.officer_status == "resolved")
+    rejected = await count_where(Complaint.officer_status == "rejected")
+
     unassigned = await count_where(Complaint.officer_id.is_(None))
     last_24h = await count_where(
         Complaint.created_at >= now - timedelta(hours=24)
@@ -277,9 +279,10 @@ async def summary(session: AsyncSession = Depends(get_session)):
     return {
         "totals": {
             "complaints": total,
-            "pending": total - resolved,
+            "pending": total - resolved - rejected,
             "resolved": resolved,
             "unassigned": unassigned,
+            "rejected": rejected,
             "last_24h": last_24h,
             "last_7d": last_7d,
             "with_photo": with_photo,
@@ -303,14 +306,16 @@ async def summary(session: AsyncSession = Depends(get_session)):
         "pending_by_local_body": _rows(
             await session.execute(
                 breakdown(Complaint.local_body, 10).where(
-                    Complaint.officer_status == "pending"
+                    Complaint.officer_status.in_(("pending", "accepted", "awaiting_reason"))
+
                 )
             )
         ),
         "pending_by_block": _rows(
             await session.execute(
                 breakdown(Complaint.local_body_block, 10).where(
-                    Complaint.officer_status == "pending"
+                    Complaint.officer_status.in_(("pending", "accepted", "awaiting_reason"))
+
                 )
             )
         ),
@@ -356,6 +361,8 @@ def _complaint(row: Complaint, officer_name: str | None) -> dict:
         "assigned_at": row.assigned_at,
         "resolved_at": row.resolved_at,
         "resolved_photo_url": row.resolved_photo_url,
+        "rejection_reason": row.rejection_reason,
+
     }
 
 

@@ -185,7 +185,11 @@ export function Complaints({ initial }: { initial: Filters }) {
         <select value={filters.status} onChange={change("status")}>
           <option value="">All statuses</option>
           <option value="pending">Pending</option>
+          <option value="accepted">Accepted</option>
+          <option value="awaiting_reason">Waiting for reason</option>
+          <option value="rejected">Rejected</option>
           <option value="resolved">Resolved</option>
+
         </select>
         <select value={filters.local_body} onChange={change("local_body")}>
           <option value="">All local bodies</option>
@@ -285,6 +289,9 @@ export function Complaints({ initial }: { initial: Filters }) {
                               <dd><Photo path={c.photo_url} /></dd>
                               <dt>Resolution photo</dt>
                               <dd><Photo path={c.resolved_photo_url} /></dd>
+                              <dt>Rejection reason</dt>
+                              <dd>{c.rejection_reason ?? "—"}</dd>
+
                             </dl>
                           </td>
                         </tr>

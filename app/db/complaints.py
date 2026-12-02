@@ -210,7 +210,8 @@ async def pending_for_officer(
         .where(
             Officer.phone == phone,
             Officer.is_active.is_(True),
-            Complaint.officer_status == "pending",
+            Complaint.officer_status.in_(("pending", "accepted")),
+
         )
         .order_by(Complaint.created_at)
     )
@@ -274,6 +275,25 @@ async def complaint_by_notification(
     )
 
 
+async def complaint_by_alert(
+    session: AsyncSession,
+    wamid: str,
+) -> Complaint | None:
+    """Find the complaint whose officer alert has this WhatsApp id.
+
+    Args:
+        session: An open database session.
+        wamid: The id of the alert message.
+
+    Returns:
+        The Complaint, or None.
+    """
+
+    return await session.scalar(
+        select(Complaint).where(Complaint.notification_wamid == wamid)
+    )
+
+
 async def mark_resolved(
     session: AsyncSession,
     complaint: Complaint,
@@ -298,3 +318,29 @@ async def mark_resolved(
     await session.commit()
 
     return complaint
+
+async def awaiting_reason_for(
+    session: AsyncSession,
+    phone: str,
+) -> Complaint | None:
+    """Find the complaint an officer rejected but has not yet explained.
+
+    Args:
+        session: An open database session.
+        phone: The officer's number, digits only.
+
+    Returns:
+        The most recent Complaint waiting for a reason, or None.
+    """
+
+    return await session.scalar(
+        select(Complaint)
+        .join(Officer, Officer.local_body == Complaint.local_body)
+        .where(
+            Officer.phone == phone,
+            Officer.is_active.is_(True),
+            Complaint.officer_status == "awaiting_reason",
+        )
+        .order_by(Complaint.created_at.desc())
+        .limit(1)
+    )
