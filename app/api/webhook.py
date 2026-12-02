@@ -12,6 +12,7 @@ from app.services.officer_service import (
     handle_officer_message,
     is_officer_reply,
     notify_officer,
+    resend_alert_as_template,
 )
 
 from app.state.conversation_manager import get_state, load_user, persist_user
@@ -114,6 +115,47 @@ def _sender_of(data: dict):
         return None
 
 
+def _log_failed_deliveries(data: dict) -> list[str]:
+    """Log any message WhatsApp accepted but could not deliver.
+
+    Meta reports these later in a status update, not in the send reply,
+    so without this a failed officer alert leaves no trace.
+
+    Args:
+        data: The parsed JSON body of a WhatsApp webhook call.
+
+    Returns:
+        Ids of messages that failed because the recipient is outside the
+        24-hour window (code 131047), so they can be resent as templates.
+    """
+
+    try:
+        statuses = data["entry"][0]["changes"][0]["value"].get("statuses") or []
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return []
+
+    outside_window = []
+
+    for status in statuses:
+        if status.get("status") != "failed":
+            continue
+
+        for error in status.get("errors") or [{}]:
+            logger.error(
+                "DELIVERY FAILED to %s (message %s): code %s, %s. %s",
+                mask_phone(status.get("recipient_id")),
+                status.get("id"),
+                error.get("code"),
+                error.get("title"),
+                (error.get("error_data") or {}).get("details", ""),
+            )
+
+            if error.get("code") == 131047 and status.get("id"):
+                outside_window.append(status["id"])
+
+    return outside_window
+
+
 @router.post("/webhook")
 async def receive_webhook(request: Request):
     """Receive a WhatsApp webhook call and handle the user's message.
@@ -134,6 +176,17 @@ async def receive_webhook(request: Request):
 
     if sender is None:
         # Delivery receipts and status updates carry no message.
+        failed = _log_failed_deliveries(data)
+
+        if failed:
+            async with SessionLocal() as session:
+                for wamid in failed:
+                    try:
+                        await resend_alert_as_template(session, wamid)
+                    except Exception:
+                        logger.exception("Could not resend alert %s", wamid)
+                        await session.rollback()
+
         logger.debug("Ignoring webhook call with no message")
         return {"status": "received"}
 

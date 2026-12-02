@@ -10,7 +10,7 @@ async def main():
         httpx.HTTPError: If the request to the WhatsApp API fails.
     """
     response = await send_text_message(
-        recipient_phone="918098059300",
+        recipient_phone="919489277081",
         message="Hello from my WhatsApp chatbot! 👋"
     )
 

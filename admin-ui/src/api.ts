@@ -104,6 +104,8 @@ export type Complaint = {
   assigned_at: string | null;
   resolved_at: string | null;
   resolved_photo_url: string | null;
+  rejection_reason: string | null;
+
 };
 
 export type ComplaintPage = {

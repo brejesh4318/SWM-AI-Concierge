@@ -71,3 +71,33 @@ async def save_whatsapp_photo(media_id: str, user_id: str) -> str:
     logger.info("Stored photo at %s/%s", BUCKET, path)
 
     return path
+
+
+async def signed_photo_url(path: str, seconds: int = 3600) -> str:
+    """Make a temporary link to a stored photo that WhatsApp can download.
+
+    Args:
+        path: Object path inside the bucket, as stored on the complaint.
+        seconds: How long the link stays valid.
+
+    Returns:
+        A full https URL to the photo.
+
+    Raises:
+        httpx.HTTPStatusError: If Supabase refuses to sign the path.
+    """
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.post(
+            f"{SUPABASE_PROJECT_URL}/storage/v1/object/sign/{BUCKET}/{path}",
+            headers={
+                "Authorization": f"Bearer {SUPABASE_KEY}",
+                "apikey": SUPABASE_KEY or "",
+            },
+            json={"expiresIn": seconds},
+        )
+        response.raise_for_status()
+
+    signed = response.json()["signedURL"].lstrip("/")
+
+    return f"{SUPABASE_PROJECT_URL}/storage/v1/{signed}"

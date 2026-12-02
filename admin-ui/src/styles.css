@@ -192,6 +192,8 @@ dd { margin: 0; word-break: break-word; }
 .badge { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--border); }
 .badge-resolved, .badge-active { background: var(--ok-soft); color: var(--ok); }
 .badge-pending { background: var(--warn-soft); color: var(--warn); }
+.badge-accepted { background: var(--accent-soft); color: var(--accent); }
+.badge-rejected, .badge-awaiting_reason { background: var(--warn-soft); color: var(--danger); }
 
 .pager { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: flex-end; margin-top: 12px; }
 .pager .muted { margin-right: auto; }

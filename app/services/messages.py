@@ -270,6 +270,11 @@ TEXT = {
             "✅ Your complaint *{reference}* has been resolved. "
             "Photo of the resolved issue is attached."
         ),
+        "rejected_notice": (
+            "❌ Your complaint *{reference}* could not be taken up.\n"
+            "Reason: {reason}"
+        ),
+
     },
     "ta": {
         "ask_location": (
@@ -351,6 +356,11 @@ TEXT = {
             "✅ உங்கள் புகார் *{reference}* சரிசெய்யப்பட்டது. "
             "சரிசெய்யப்பட்ட புகைப்படம் இணைக்கப்பட்டுள்ளது."
         ),
+        "rejected_notice": (
+            "❌ உங்கள் புகார் *{reference}* ஏற்றுக்கொள்ளப்படவில்லை.\n"
+            "காரணம்: {reason}"
+        ),
+
     },
 }
 
