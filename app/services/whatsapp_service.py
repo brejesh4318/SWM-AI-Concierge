@@ -496,7 +496,7 @@ async def send_block_menu(
     rows = [
         {
             "id": local_bodies.BLOCK_ROW_IDS[block],
-            "title": block,
+            "title": local_bodies.display_name(block, language),
         }
         for block in local_bodies.blocks(body_type)
     ]
@@ -541,7 +541,10 @@ async def send_local_body_menu(
     rows = [
         {
             "id": local_bodies.row_id(index),
-            "title": local_bodies.get(index)["name"],
+            "title": local_bodies.display_name(
+                local_bodies.get(index)["name"],
+                language,
+            ),
         }
         for index in indexes
     ]

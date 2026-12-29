@@ -448,9 +448,8 @@ def photo_question(language: str) -> dict:
 # LOCAL BODY SCREENS
 # ----------------------------------------
 
-# Local body and block names stay in Latin script in both languages:
-# they are official place names, so only the labels around them are
-# translated.
+# Only the labels are here; the Tamil spellings of the local body and
+# block names are in local_bodies.TAMIL_NAMES.
 LOCAL_BODY = {
     "en": {
         "type": {

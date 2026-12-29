@@ -200,3 +200,20 @@ def test_build_receipt_custom_and_fallback():
         "en", "R", {"custom_complaint": "my text"}
     )
     assert "canon" in cb.build_receipt("en", "R", {"complaint_type": "canon"})
+
+
+def test_typed_tamil_names_are_stored_in_english():
+    cm.set_language(U, "ta")
+    cm.set_state(U, S.WAITING_FOR_BLOCK)
+    cm.save_data(U, "local_body_type", lb.VILLAGE)
+    assert say(lb.TAMIL_NAMES["Ooty"])["type"] == "local_body_menu"
+    assert cm.get_data_value(U, "local_body_block") == "Ooty"
+    assert say(lb.TAMIL_NAMES["Sholur"])["type"] == "local_body_menu"
+    assert say(lb.TAMIL_NAMES["Thuneri"])["type"] == "text"
+    assert cm.get_data_value(U, "local_body") == "Thuneri"
+
+
+def test_receipt_shows_tamil_name_only_in_tamil():
+    complaint = {"complaint_choice": "1", "local_body": "Ooty", "ward_number": "4"}
+    assert lb.TAMIL_NAMES["Ooty"] in cb.build_receipt("ta", "R", complaint)
+    assert "Ooty, Ward 4" in cb.build_receipt("en", "R", complaint)

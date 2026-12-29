@@ -481,7 +481,7 @@ def process_text_message(
         )
 
         for block in local_bodies.blocks(body_type):
-            if message.lower() == block.lower():
+            if local_bodies.matches(block, message):
                 return select_block(user_id, block)
 
         return {
@@ -500,8 +500,9 @@ def process_text_message(
             context["body_type"],
             context["block"],
         ):
-            if message.lower() == (
-                local_bodies.get(index)["name"].lower()
+            if local_bodies.matches(
+                local_bodies.get(index)["name"],
+                message,
             ):
                 return select_local_body(user_id, index)
 
@@ -806,7 +807,10 @@ def build_receipt(
     if local_body and ward:
         lines.append(
             messages.t(language, "receipt_where").format(
-                local_body=local_body,
+                local_body=local_bodies.display_name(
+                    local_body,
+                    language,
+                ),
                 ward=ward,
             )
         )
