@@ -266,10 +266,32 @@ TEXT = {
             "Something went wrong. Please send 'Hi' to start again."
         ),
         "use_options": "Please use the options shown.",
-        "resolved_notice": (
-            "✅ Your complaint *{reference}* has been resolved. "
-            "Photo of the resolved issue is attached."
+        "accepted_notice": (
+            "👍 Your complaint *{reference}* has been accepted by the "
+            "officer. You will get a message here once it is resolved."
         ),
+        "resolved_notice": (
+            "✅ Your complaint *{reference}* has been resolved."
+        ),
+        "ask_voice": (
+            "🎤 Please record and send your voice message here, or type "
+            "'No' to skip."
+        ),
+        "voice_unreadable": (
+            "I could not receive the voice message. Please try again."
+        ),
+        "voice_limit": (
+            "You can send only one voice message for a complaint. Please "
+            "continue with the question above."
+        ),
+        "voice_not_now": (
+            "A voice message cannot be used at this step. Please answer "
+            "the question above, or send 'Hi' if you have not started a "
+            "complaint."
+        ),
+        "receipt_voice": "🎤 Voice complaint",
+        "resolved_photo": "Photo of the resolved issue is attached.",
+        "officer_reply": "Officer's reply: {reply}",
         "rejected_notice": (
             "❌ Your complaint *{reference}* could not be taken up.\n"
             "Reason: {reason}"
@@ -352,10 +374,35 @@ TEXT = {
         "use_options": (
             "காட்டப்பட்டுள்ள விருப்பங்களைப் பயன்படுத்தவும்."
         ),
+        "accepted_notice": (
+            "👍 உங்கள் புகார் *{reference}* அலுவலரால் "
+            "ஏற்றுக்கொள்ளப்பட்டது. சரிசெய்யப்பட்டதும் இங்கே "
+            "தகவல் வரும்."
+        ),
         "resolved_notice": (
-            "✅ உங்கள் புகார் *{reference}* சரிசெய்யப்பட்டது. "
+            "✅ உங்கள் புகார் *{reference}* சரிசெய்யப்பட்டது."
+        ),
+        "ask_voice": (
+            "🎤 உங்கள் குரல் பதிவை இங்கே அனுப்பவும். தவிர்க்க "
+            "'இல்லை' எனத் தட்டச்சு செய்யவும்."
+        ),
+        "voice_unreadable": (
+            "குரல் பதிவைப் பெற முடியவில்லை. மீண்டும் முயற்சிக்கவும்."
+        ),
+        "voice_limit": (
+            "ஒரு புகாருக்கு ஒரு குரல் பதிவு மட்டுமே அனுப்பலாம். "
+            "மேலே உள்ள கேள்விக்குப் பதிலளித்து தொடரவும்."
+        ),
+        "voice_not_now": (
+            "இந்தக் கட்டத்தில் குரல் பதிவைப் பயன்படுத்த முடியாது. "
+            "மேலே உள்ள கேள்விக்குப் பதிலளிக்கவும், அல்லது புகாரைத் "
+            "தொடங்க 'Hi' என அனுப்பவும்."
+        ),
+        "receipt_voice": "🎤 குரல் புகார்",
+        "resolved_photo": (
             "சரிசெய்யப்பட்ட புகைப்படம் இணைக்கப்பட்டுள்ளது."
         ),
+        "officer_reply": "அலுவலரின் பதில்: {reply}",
         "rejected_notice": (
             "❌ உங்கள் புகார் *{reference}* ஏற்றுக்கொள்ளப்படவில்லை.\n"
             "காரணம்: {reason}"
@@ -442,6 +489,37 @@ def photo_question(language: str) -> dict:
         The photo question definition for that language.
     """
     return PHOTO_QUESTION[normalize(language)]
+
+
+# Asked after the citizen types their own complaint.
+VOICE_QUESTION = {
+    "en": {
+        "body": "Would you also like to explain your complaint by voice?",
+        "buttons": [
+            {"id": "voice_yes", "title": "Yes"},
+            {"id": "voice_no", "title": "No"},
+        ],
+    },
+    "ta": {
+        "body": "உங்கள் புகாரை குரல் பதிவாகவும் சொல்ல விரும்புகிறீர்களா?",
+        "buttons": [
+            {"id": "voice_yes", "title": "ஆம்"},
+            {"id": "voice_no", "title": "இல்லை"},
+        ],
+    },
+}
+
+
+def voice_question(language: str) -> dict:
+    """Get the question asking whether to add a voice message.
+
+    Args:
+        language: The user's language code.
+
+    Returns:
+        The voice question definition for that language.
+    """
+    return VOICE_QUESTION[normalize(language)]
 
 
 # ----------------------------------------
@@ -622,6 +700,16 @@ def _validate() -> None:
         for button in p["buttons"]:
             check(
                 f"{lang}.photo.button[{button['id']}]",
+                button["title"],
+                LIMITS["reply_title"],
+            )
+
+        v = VOICE_QUESTION[lang]
+        check(f"{lang}.voice.body", v["body"], LIMITS["body"])
+
+        for button in v["buttons"]:
+            check(
+                f"{lang}.voice.button[{button['id']}]",
                 button["title"],
                 LIMITS["reply_title"],
             )

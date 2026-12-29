@@ -49,3 +49,22 @@ async def test_save_whatsapp_photo_default_mime_and_error(monkeypatch):
     install_transport(monkeypatch, handler)
     with pytest.raises(httpx.HTTPStatusError):
         await storage.save_whatsapp_photo("m2", "u")
+
+
+async def test_voice_message_gets_a_clean_extension(monkeypatch):
+    seen = {}
+
+    def handler(request):
+        url = str(request.url)
+        if url.endswith("/v1"):
+            info = {"url": "https://cdn.test/v", "mime_type": "audio/ogg; codecs=opus"}
+            return httpx.Response(200, json=info)
+        if url == "https://cdn.test/v":
+            return httpx.Response(200, content=b"OGG")
+        seen["ctype"] = request.headers["content-type"]
+        return httpx.Response(200, json={})
+
+    monkeypatch.setattr(storage, "SUPABASE_PROJECT_URL", "https://sb.test")
+    install_transport(monkeypatch, handler)
+    assert await storage.save_whatsapp_photo("v1", "9190") == "9190/v1.ogg"
+    assert seen["ctype"] == "audio/ogg"

@@ -140,3 +140,12 @@ async def test_local_body_names_follow_language(sent, language):
     assert ooty in titles()
     await ws.send_local_body_menu(TO, language, "municipality")
     assert ooty in titles()
+
+
+async def test_voice_question_and_audio(sent):
+    await ws.send_voice_question(TO, "en")
+    inter = payload_of(sent)["interactive"]
+    assert inter["body"]["text"] == messages.VOICE_QUESTION["en"]["body"]
+    await ws.send_audio_message(TO, {"id": "m"})
+    assert payload_of(sent)["type"] == "audio"
+    assert payload_of(sent)["audio"] == {"id": "m"}

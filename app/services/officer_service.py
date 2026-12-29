@@ -18,6 +18,7 @@ from app.db.complaints import (
 )
 from app.db.models import Complaint, Officer
 from app.services import messages
+from app.services.chatbot_service import VOICE_STATES
 from app.services.storage import save_whatsapp_photo, signed_photo_url
 from app.state.conversation_state import ConversationState
 from app.services.whatsapp_service import (
@@ -25,6 +26,7 @@ from app.services.whatsapp_service import (
     OFFICER_TEMPLATE_LANG,
     OFFICER_TEMPLATE_NAME,
     message_id_of,
+    send_audio_message,
     send_image_message,
     send_officer_alert,
     send_template_message,
@@ -34,6 +36,10 @@ from app.services.whatsapp_service import (
 logger = logging.getLogger(__name__)
 
 REFERENCE_PATTERN = re.compile(r"NLG-\d{4}-\d{5}", re.IGNORECASE)
+
+# WhatsApp caps an image caption at 1024 characters; this leaves room for
+# the rest of the notice.
+MAX_REPLY_LENGTH = 700
 
 
 async def is_officer_reply(
@@ -76,6 +82,11 @@ async def is_officer_reply(
     if kind == "text" and await awaiting_reason_for(session, officer.phone):
         return True
 
+    # Officers cannot answer by voice, so the handler tells them that,
+    # unless they are recording a complaint of their own.
+    if kind == "audio":
+        return state not in VOICE_STATES
+
     if kind == "text":
 
         text = message["text"]["body"]
@@ -101,6 +112,9 @@ def _complaint_lines(complaint: Complaint) -> list[str]:
     if complaint.custom_complaint:
         lines.append(f"Details: {complaint.custom_complaint}")
 
+    if complaint.voice_urls:
+        lines.append(f"🎤 Voice messages: {len(complaint.voice_urls)}")
+
     lines.append(
         f"Area: {complaint.local_body}, Ward {complaint.ward_number}"
     )
@@ -120,18 +134,41 @@ def _complaint_lines(complaint: Complaint) -> list[str]:
     return lines
 
 
+async def _media(path: str) -> dict:
+    """A stored photo or recording in the form WhatsApp expects."""
+
+    if "/" not in path:
+        # Storage failed when filed, so only the WhatsApp media id is kept.
+        return {"id": path}
+
+    return {"link": await signed_photo_url(path)}
+
+
+async def _send_voices(officer: Officer, complaint: Complaint) -> None:
+    """Forward the citizen's voice messages to the officer.
+
+    A failure is logged and does not stop the rest of the alert.
+    """
+
+    for path in complaint.voice_urls or []:
+        try:
+            await send_audio_message(officer.phone, await _media(path))
+        except Exception:
+            logger.exception(
+                "Could not send a voice message of %s to officer %s",
+                complaint.reference_no,
+                mask_phone(officer.phone),
+            )
+
+
 async def _photo_for(complaint: Complaint) -> dict | None:
     """The citizen's photo in the form WhatsApp expects, or None."""
 
     if not complaint.photo_url:
         return None
 
-    if "/" not in complaint.photo_url:
-        # Storage failed when filed, so only the WhatsApp media id is kept.
-        return {"id": complaint.photo_url}
-
     try:
-        return {"link": await signed_photo_url(complaint.photo_url)}
+        return await _media(complaint.photo_url)
     except Exception:
         logger.exception(
             "Could not link photo of %s; alerting without it",
@@ -174,6 +211,7 @@ async def notify_officer(
             complaint.reference_no,
             image is not None,
         )
+        await _send_voices(officer, complaint)
         return message_id_of(response)
     except Exception:
         logger.warning(
@@ -211,6 +249,13 @@ async def send_officer_template(
         else complaint.location_text or "-"
     )
 
+    complaint_type = complaint.complaint_type
+
+    if complaint.voice_urls:
+        # Templates cannot carry audio, and nothing else can be sent until
+        # the officer responds. See _handle_choice.
+        complaint_type += " (tap Accept to hear the voice message)"
+
     template = OFFICER_PHOTO_TEMPLATE_NAME if image else OFFICER_TEMPLATE_NAME
 
     try:
@@ -220,7 +265,7 @@ async def send_officer_template(
             OFFICER_TEMPLATE_LANG,
             [
                 complaint.reference_no,
-                complaint.complaint_type,
+                complaint_type,
                 f"{complaint.local_body}, Ward {complaint.ward_number}",
                 map_link,
             ],
@@ -310,8 +355,13 @@ async def _handle_choice(
     officer: Officer,
     choice: str,
     replied_to: str | None,
+    from_template: bool = False,
 ) -> None:
-    """Record the officer's Accept or Reject tap on a complaint alert."""
+    """Record the officer's Accept or Reject tap on a complaint alert.
+
+    If the alert was a template, accepting also sends the voice messages
+    that could not go out with it.
+    """
 
     complaint = None
 
@@ -346,6 +396,10 @@ async def _handle_choice(
             "%s accepted by officer %s", reference, mask_phone(officer.phone)
         )
 
+        # Before the details, so those stay the last message to reply to.
+        if from_template:
+            await _send_voices(officer, complaint)
+
         lines = _complaint_lines(complaint)
         lines.append(
             f"\n✅ You accepted this complaint. When it is fixed, reply to "
@@ -360,6 +414,19 @@ async def _handle_choice(
         if new_id:
             complaint.notification_wamid = new_id
             await session.commit()
+
+        notice = messages.t(complaint.language, "accepted_notice").format(
+            reference=reference
+        )
+
+        try:
+            await send_text_message(complaint.phone_number, notice)
+        except Exception:
+            logger.exception(
+                "Could not tell citizen %s that %s was accepted",
+                mask_phone(complaint.phone_number),
+                reference,
+            )
         return
 
     complaint.officer_status = "awaiting_reason"
@@ -420,6 +487,51 @@ async def _save_rejection(
 
 
 
+def _officer_reply(text: str) -> str | None:
+    """The officer's own words, without the reference number.
+
+    Args:
+        text: What the officer typed, as a message or caption.
+
+    Returns:
+        The remaining text, or None if there is nothing else.
+    """
+
+    return REFERENCE_PATTERN.sub("", text).strip(" \n\t:-,.") or None
+
+
+def _resolved_notice(
+    complaint: Complaint,
+    has_photo: bool,
+) -> str:
+    """Compose what the citizen is told when their complaint is resolved.
+
+    Args:
+        complaint: The resolved complaint.
+        has_photo: True if the officer's photo goes with the notice.
+
+    Returns:
+        The notice in the citizen's language, with the officer's own words
+        added if there are any.
+    """
+
+    language = complaint.language
+
+    notice = messages.t(language, "resolved_notice").format(
+        reference=complaint.reference_no
+    )
+
+    if has_photo:
+        notice += " " + messages.t(language, "resolved_photo")
+
+    if complaint.officer_reply:
+        notice += "\n\n" + messages.t(language, "officer_reply").format(
+            reply=complaint.officer_reply[:MAX_REPLY_LENGTH]
+        )
+
+    return notice
+
+
 async def handle_officer_message(
     session: AsyncSession,
     officer: Officer,
@@ -429,7 +541,8 @@ async def handle_officer_message(
 
     A photo resolves the complaint named in its caption, or the officer's
     only pending complaint. A text reply resolves only when it names a
-    reference number. The photo is forwarded to whoever raised it.
+    reference number. The photo and the officer's words are forwarded to
+    whoever raised it.
 
     Args:
         session: An open database session.
@@ -445,6 +558,15 @@ async def handle_officer_message(
             officer,
             choice,
             (message.get("context") or {}).get("id"),
+            from_template=message.get("type") == "button",
+        )
+        return
+
+    if message.get("type") not in ("text", "image"):
+        await send_text_message(
+            officer.phone,
+            "Please reply with *text* or a *photo* only. Voice messages and "
+            "other files are not accepted.",
         )
         return
 
@@ -463,12 +585,9 @@ async def handle_officer_message(
         image = message.get("image", {})
         media_id = image.get("id")
         text = image.get("caption") or ""
-    elif kind == "text":
-        media_id = None
-        text = message["text"]["body"]
     else:
         media_id = None
-        text = ""
+        text = message["text"]["body"]
 
     match = REFERENCE_PATTERN.search(text)
 
@@ -578,7 +697,7 @@ async def handle_officer_message(
             )
             photo_path = media_id
 
-    await mark_resolved(session, complaint, photo_path)
+    await mark_resolved(session, complaint, photo_path, _officer_reply(text))
 
     logger.info(
         "%s resolved by officer %s (photo=%s)",
@@ -592,9 +711,7 @@ async def handle_officer_message(
         f"✅ {complaint.reference_no} marked as resolved. Thank you.",
     )
 
-    notice = messages.t(complaint.language, "resolved_notice").format(
-        reference=complaint.reference_no
-    )
+    notice = _resolved_notice(complaint, has_photo=bool(media_id))
 
     try:
         if media_id:

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Numeric, String, func
+from sqlalchemy import JSON, DateTime, ForeignKey, Numeric, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -33,6 +33,8 @@ class Complaint(Base):
     longitude: Mapped[float | None] = mapped_column(Numeric(10, 7))
 
     photo_url: Mapped[str | None] = mapped_column(String(500))
+    # Storage paths of the citizen's voice messages (one for now).
+    voice_urls: Mapped[list | None] = mapped_column(JSON(none_as_null=True))
 
     status: Mapped[str] = mapped_column(String(20), default="new")
     created_at: Mapped[datetime] = mapped_column(
@@ -63,6 +65,8 @@ class Complaint(Base):
     resolved_photo_url: Mapped[str | None] = mapped_column(String(500))
         # Why the officer rejected the complaint, sent to the citizen.
     rejection_reason: Mapped[str | None] = mapped_column(String(1000))
+    # What the officer wrote when resolving, also sent to the citizen.
+    officer_reply: Mapped[str | None] = mapped_column(Text)
 
 
 

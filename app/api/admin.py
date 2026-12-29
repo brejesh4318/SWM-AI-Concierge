@@ -148,13 +148,13 @@ async def photo_url(
     path: str,
     session: AsyncSession = Depends(get_session),
 ):
-    """Sign a short-lived URL for a stored complaint or resolution photo.
+    """Sign a short-lived URL for a stored photo or voice message.
 
     Only paths recorded on a complaint are signed, so this cannot be used
     to read other objects in the bucket.
 
     Args:
-        path: Object path from photo_url or resolved_photo_url.
+        path: Object path from photo_url, resolved_photo_url or voice_urls.
         session: Database session.
 
     Returns:
@@ -171,6 +171,10 @@ async def photo_url(
             or_(
                 Complaint.photo_url == path,
                 Complaint.resolved_photo_url == path,
+                # Quoted, so only a whole entry of the JSON list matches.
+                cast(Complaint.voice_urls, Text).contains(
+                    f'"{path}"', autoescape=True
+                ),
             )
         )
         .limit(1)
@@ -353,6 +357,7 @@ def _complaint(row: Complaint, officer_name: str | None) -> dict:
         if row.longitude is not None
         else None,
         "photo_url": row.photo_url,
+        "voice_urls": row.voice_urls or [],
         "status": row.status,
         "officer_status": row.officer_status,
         "officer_id": row.officer_id,
@@ -362,6 +367,7 @@ def _complaint(row: Complaint, officer_name: str | None) -> dict:
         "resolved_at": row.resolved_at,
         "resolved_photo_url": row.resolved_photo_url,
         "rejection_reason": row.rejection_reason,
+        "officer_reply": row.officer_reply,
 
     }
 

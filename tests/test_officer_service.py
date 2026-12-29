@@ -1,8 +1,11 @@
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from fastapi import HTTPException
 
+from app.api.admin import _complaint, photo_url
 from app.db import complaints as db
+from app.services import messages
 from app.services import officer_service as os_
 from app.state.conversation_state import ConversationState as S
 from tests.conftest import make_complaint_dict
@@ -15,11 +18,13 @@ def wa(monkeypatch):
         "text": AsyncMock(return_value={"messages": [{"id": "wamid.T"}]}),
         "template": AsyncMock(return_value={"messages": [{"id": "wamid.TPL"}]}),
         "image": AsyncMock(return_value={}),
+        "audio": AsyncMock(return_value={}),
         "photo": AsyncMock(return_value="resolved/NLG/m.jpeg"),
     }
     monkeypatch.setattr(os_, "send_text_message", stubs["text"])
     monkeypatch.setattr(os_, "send_template_message", stubs["template"])
     monkeypatch.setattr(os_, "send_image_message", stubs["image"])
+    monkeypatch.setattr(os_, "send_audio_message", stubs["audio"])
     monkeypatch.setattr(os_, "save_whatsapp_photo", stubs["photo"])
     monkeypatch.setattr(os_, "send_officer_alert", stubs["text"])
     monkeypatch.setattr(
@@ -312,3 +317,158 @@ async def test_photo_reply_resolves_when_citizen_sent_photo(session, officer, wa
     )
 
     assert c.officer_status == "resolved"
+
+
+# ---------- the officer's words reach the citizen ----------
+
+
+async def test_text_reply_is_forwarded_to_citizen(session, officer, wa):
+    c = await filed(session)
+    c.notification_wamid = "wamid.N"
+    await session.commit()
+
+    await os_.handle_officer_message(
+        session, officer, text_msg("Speaker repaired", context={"id": "wamid.N"})
+    )
+
+    phone, notice = wa["text"].await_args_list[-1].args
+    assert phone == c.phone_number
+    assert c.reference_no in notice
+    assert "Officer's reply: Speaker repaired" in notice
+    assert c.officer_reply == "Speaker repaired"
+    assert _complaint(c, officer.name)["officer_reply"] == "Speaker repaired"
+    assert "Photo" not in notice
+
+
+async def test_photo_caption_is_forwarded_in_citizen_language(session, officer, wa):
+    c = await filed(session, language="ta")
+
+    await os_.handle_officer_message(
+        session, officer, image_msg(f"{c.reference_no}: Cleared {'x' * 2000}")
+    )
+
+    notice = wa["image"].await_args.kwargs["caption"]
+    assert messages.t("ta", "resolved_photo") in notice
+    assert "அலுவலரின் பதில்: Cleared" in notice
+    assert len(notice) <= 1024
+    # The message is cut to fit WhatsApp; the saved reply is not.
+    assert c.officer_reply == f"Cleared {'x' * 2000}"
+
+
+async def test_reference_only_reply_adds_no_reply_line(session, officer, wa):
+    c = await filed(session)
+    await os_.handle_officer_message(session, officer, image_msg(c.reference_no))
+    assert "Officer's reply" not in wa["image"].await_args.kwargs["caption"]
+    assert c.officer_reply is None
+
+
+@pytest.mark.parametrize("language", ["en", "ta"])
+async def test_accept_tells_citizen_once(session, officer, wa, language):
+    c = await filed(session, language=language)
+    c.notification_wamid = "wamid.N"
+    await session.commit()
+
+    await os_.handle_officer_message(session, officer, button_msg("Accept"))
+    # The officer's confirmation is now the message a swipe-reply points to.
+    await os_.handle_officer_message(session, officer, button_msg("Accept", "wamid.T"))
+
+    sent = [call.args for call in wa["text"].await_args_list]
+    expected = messages.t(language, "accepted_notice").format(reference=c.reference_no)
+    assert [text for to, text in sent if to == c.phone_number] == [expected]
+
+
+async def test_accept_survives_citizen_notice_failure(session, officer, wa):
+    c = await filed(session)
+    c.notification_wamid = "wamid.N"
+    await session.commit()
+    wa["text"].side_effect = [{"messages": [{"id": "wamid.T"}]}, RuntimeError]
+
+    await os_.handle_officer_message(session, officer, button_msg("Accept"))
+
+    assert c.officer_status == "accepted"
+
+
+# ---------- voice messages ----------
+
+VOICES = ["919811111111/a.ogg", "rawid"]
+
+
+async def test_voices_follow_the_alert(session, officer, wa):
+    c = await filed(session, voice_media_ids=VOICES)
+    await os_.notify_officer(officer, c)
+
+    assert "Voice messages: 2" in wa["text"].await_args.args[1]
+    assert [call.args for call in wa["audio"].await_args_list] == [
+        (officer.phone, {"link": "https://example.test/photo.jpg"}),
+        (officer.phone, {"id": "rawid"}),
+    ]
+
+
+async def test_voice_failure_does_not_lose_the_alert(session, officer, wa):
+    wa["audio"].side_effect = RuntimeError
+    c = await filed(session, voice_media_ids=VOICES)
+    assert await os_.notify_officer(officer, c) == "wamid.T"
+    wa["template"].assert_not_awaited()
+
+
+async def test_template_alert_sends_voices_on_accept(session, officer, wa):
+    c = await filed(session, voice_media_ids=VOICES)
+    wa["text"].side_effect = RuntimeError
+    c.notification_wamid = await os_.notify_officer(officer, c)
+    await session.commit()
+    assert "voice message" in wa["template"].await_args.args[3][1]
+    wa["audio"].assert_not_awaited()
+
+    wa["text"].side_effect = None
+    await os_.handle_officer_message(session, officer, button_msg("Accept", "wamid.TPL"))
+    assert wa["audio"].await_count == 2
+
+
+async def test_normal_alert_does_not_repeat_voices_on_accept(session, officer, wa):
+    c = await filed(session, voice_media_ids=VOICES)
+    c.notification_wamid = "wamid.N"
+    await session.commit()
+    tap = {
+        "type": "interactive",
+        "interactive": {"button_reply": {"id": "accept", "title": "Accept"}},
+        "context": {"id": "wamid.N"},
+    }
+    await os_.handle_officer_message(session, officer, tap)
+    assert c.officer_status == "accepted"
+    wa["audio"].assert_not_awaited()
+
+
+async def test_officer_voice_reply_is_refused(session, officer, wa):
+    c = await filed(session)
+    c.notification_wamid = "wamid.N"
+    await session.commit()
+    msg = {"type": "audio", "audio": {"id": "v"}, "context": {"id": "wamid.N"}}
+
+    assert await os_.is_officer_reply(session, officer, msg, S.START)
+    await os_.handle_officer_message(session, officer, msg)
+
+    assert c.officer_status == "pending"
+    wa["text"].assert_awaited_once()
+    assert "*text* or a *photo*" in wa["text"].await_args.args[1]
+
+
+async def test_officer_can_record_their_own_complaint(session, officer):
+    msg = {"type": "audio", "audio": {"id": "v"}}
+    assert await os_.is_officer_reply(session, officer, msg, S.COMPLETED)
+    assert not await os_.is_officer_reply(session, officer, msg, S.WAITING_FOR_VOICE)
+
+
+async def test_admin_signs_only_whole_voice_paths(session, officer, monkeypatch):
+    c = await filed(session, voice_media_ids=VOICES)
+    assert _complaint(c, None)["voice_urls"] == VOICES
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.post.return_value = MagicMock(
+        status_code=200, json=lambda: {"signedURL": "/s"}
+    )
+    monkeypatch.setattr("app.api.admin.httpx.AsyncClient", lambda **kw: client)
+
+    assert (await photo_url(VOICES[0], session))["url"].endswith("/s")
+    for bad in ("919811111111/a", "%", "other/x.ogg"):
+        with pytest.raises(HTTPException):
+            await photo_url(bad, session)

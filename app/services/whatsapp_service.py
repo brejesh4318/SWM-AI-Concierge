@@ -366,7 +366,35 @@ async def send_photo_question(
         httpx.HTTPStatusError: If the API returns an error status.
     """
 
-    question = messages.photo_question(language)
+    return await _send_question(
+        recipient_phone, messages.photo_question(language)
+    )
+
+
+async def send_voice_question(
+    recipient_phone: str,
+    language: str,
+) -> dict:
+    """Ask whether the user wants to add a voice message.
+
+    Args:
+        recipient_phone: The recipient's phone number.
+        language: The language code to ask the question in.
+
+    Returns:
+        The parsed JSON response from the WhatsApp API.
+
+    Raises:
+        httpx.HTTPStatusError: If the API returns an error status.
+    """
+
+    return await _send_question(
+        recipient_phone, messages.voice_question(language)
+    )
+
+
+async def _send_question(recipient_phone: str, question: dict) -> dict:
+    """Send a question with reply buttons."""
 
     payload = _envelope(recipient_phone)
 
@@ -561,6 +589,30 @@ async def send_local_body_menu(
     return await _send_whatsapp_payload(
         _list_payload(recipient_phone, screen, rows)
     )
+
+
+async def send_audio_message(
+    recipient_phone: str,
+    audio: dict,
+) -> dict:
+    """Send a voice recording.
+
+    Args:
+        recipient_phone: The recipient's phone number.
+        audio: {"link": url} or {"id": media_id}.
+
+    Returns:
+        The parsed JSON response from the WhatsApp API.
+
+    Raises:
+        httpx.HTTPStatusError: If the API returns an error status.
+    """
+
+    payload = _envelope(recipient_phone)
+
+    payload.update({"type": "audio", "audio": audio})
+
+    return await _send_whatsapp_payload(payload)
 
 
 async def send_image_message(

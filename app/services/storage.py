@@ -19,10 +19,10 @@ SUPABASE_PROJECT_URL = (
 
 
 async def save_whatsapp_photo(media_id: str, user_id: str) -> str:
-    """Download a WhatsApp image and store it in Supabase Storage.
+    """Download a WhatsApp photo or voice message into Supabase Storage.
 
     Args:
-        media_id: The WhatsApp media ID of the uploaded image.
+        media_id: The WhatsApp media ID of the uploaded file.
         user_id: The user's phone number, used as the folder name.
 
     Returns:
@@ -42,7 +42,8 @@ async def save_whatsapp_photo(media_id: str, user_id: str) -> str:
         )
         meta.raise_for_status()
         info = meta.json()
-        mime_type = info.get("mime_type", "image/jpeg")
+        # Voice messages arrive as "audio/ogg; codecs=opus".
+        mime_type = info.get("mime_type", "image/jpeg").split(";")[0].strip()
 
         image = await client.get(info["url"], headers=whatsapp_headers)
         image.raise_for_status()
@@ -68,7 +69,7 @@ async def save_whatsapp_photo(media_id: str, user_id: str) -> str:
         )
         upload.raise_for_status()
 
-    logger.info("Stored photo at %s/%s", BUCKET, path)
+    logger.info("Stored media at %s/%s", BUCKET, path)
 
     return path
 
