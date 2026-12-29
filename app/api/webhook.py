@@ -15,7 +15,12 @@ from app.services.officer_service import (
     resend_alert_as_template,
 )
 
-from app.state.conversation_manager import get_state, load_user, persist_user
+from app.state.conversation_manager import (
+    get_state,
+    load_user,
+    persist_user,
+    set_state,
+)
 from app.state.conversation_state import ConversationState
 
 
@@ -414,6 +419,18 @@ async def _process(data: dict, session=None):
                     )
 
                     if selected_option:
+
+                        # Tapping the complaint list again at the voice
+                        # question changes the complaint. Otherwise "1"
+                        # and "2" would be read as Yes and No.
+                        if get_state(sender) in (
+                            ConversationState.ASKING_FOR_VOICE,
+                            ConversationState.WAITING_FOR_VOICE,
+                        ):
+                            set_state(
+                                sender,
+                                ConversationState.WAITING_FOR_COMPLAINT,
+                            )
 
                         result = process_text_message(
                             user_id=sender,

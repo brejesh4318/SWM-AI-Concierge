@@ -33,14 +33,16 @@ def test_language_of_defaults_to_english():
     assert cb.language_of(U) == "en"
 
 
-def test_predefined_complaint_goes_to_body_type():
+def test_predefined_complaint_offers_voice_then_body_type():
     to_complaint_menu()
-    assert say("1")["type"] == "local_body_type_menu"
+    assert say("1")["type"] == "voice_question"
     assert cm.get_data_value(U, "complaint_choice") == "1"
     assert (
         cm.get_data_value(U, "complaint_type")
         == messages.COMPLAINT_RECORD["1"]
     )
+    assert say("no")["type"] == "local_body_type_menu"
+    assert cm.get_state(U) == S.WAITING_FOR_LOCAL_BODY_TYPE
 
 
 def test_invalid_complaint_reshows_menu():
@@ -71,6 +73,7 @@ def test_match_local_body_type_variants():
 def test_body_type_selection_municipality_then_ward():
     to_complaint_menu()
     say("1")
+    say("no")
     assert say("nonsense")["type"] == "local_body_type_menu"
     assert say("municipality")["type"] == "local_body_menu"
     assert cm.get_state(U) == S.WAITING_FOR_LOCAL_BODY
