@@ -134,7 +134,7 @@ async def test_photo_yes_button(senders):
 async def test_list_reply_complaint_choice(senders):
     cm.set_state(U, S.WAITING_FOR_COMPLAINT)
     await webhook._process(envelope(list_reply("complaint_1")))
-    senders["send_local_body_type_menu"].assert_awaited_once()
+    senders["send_voice_question"].assert_awaited_once()
 
 
 async def test_list_reply_unknown_id(senders):
@@ -406,3 +406,22 @@ async def test_old_voice_button_does_not_answer_the_photo_question(senders):
     cm.set_state(U, S.ASKING_FOR_PHOTO)
     await webhook._process(envelope(button_reply("voice_no")))
     assert cm.get_state(U) == S.ASKING_FOR_PHOTO
+
+
+async def test_every_listed_complaint_offers_voice(senders):
+    for number in "12345":
+        cm.set_state(U, S.WAITING_FOR_COMPLAINT)
+        await webhook._process(envelope(list_reply(f"complaint_{number}")))
+        assert cm.get_state(U) == S.ASKING_FOR_VOICE
+    assert senders["send_voice_question"].await_count == 5
+    senders["send_local_body_type_menu"].assert_not_awaited()
+
+
+@pytest.mark.parametrize("number", ["1", "2"])
+async def test_picking_again_changes_the_complaint(senders, number):
+    cm.set_state(U, S.WAITING_FOR_CUSTOM_COMPLAINT)
+    await webhook._process(envelope(text("Drain blocked")))
+    await webhook._process(envelope(list_reply(f"complaint_{number}")))
+    assert cm.get_state(U) == S.ASKING_FOR_VOICE
+    assert cm.get_data_value(U, "complaint_choice") == number
+    assert cm.get_data_value(U, "custom_complaint") is None

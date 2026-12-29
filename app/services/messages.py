@@ -491,7 +491,7 @@ def photo_question(language: str) -> dict:
     return PHOTO_QUESTION[normalize(language)]
 
 
-# Asked after the citizen types their own complaint.
+# Asked once the citizen has picked or typed their complaint.
 VOICE_QUESTION = {
     "en": {
         "body": "Would you also like to explain your complaint by voice?",

@@ -133,6 +133,21 @@ def _match_local_body_type(
     return None
 
 
+def _ask_voice(user_id: str) -> dict:
+    """Offer to add a voice message, once the complaint is known.
+
+    Args:
+        user_id: The user's phone number.
+
+    Returns:
+        A result dictionary with 'type' set to 'voice_question'.
+    """
+
+    set_state(user_id, ConversationState.ASKING_FOR_VOICE)
+
+    return {"type": "voice_question"}
+
+
 def _ask_local_body_type(user_id: str) -> dict:
     """Move the user to the local body type step and request its menu.
 
@@ -441,7 +456,10 @@ def process_text_message(
                 message,
             )
 
-            return _ask_local_body_type(user_id)
+            # Left over if they typed a complaint, then picked another.
+            save_data(user_id, "custom_complaint", None)
+
+            return _ask_voice(user_id)
 
         return {
             "type": "complaint_menu",
@@ -462,9 +480,7 @@ def process_text_message(
             message,
         )
 
-        set_state(user_id, ConversationState.ASKING_FOR_VOICE)
-
-        return {"type": "voice_question"}
+        return _ask_voice(user_id)
 
     # ----------------------------------------
     # VOICE QUESTION AND UPLOAD
