@@ -46,3 +46,17 @@ def test_page_paginates_and_covers_everything(monkeypatch):
         assert len(taken) == lb.MAX_ROWS - 1
         offset = nxt
     assert seen == list(range(25))
+
+
+def test_every_body_and_block_has_a_tamil_name_that_fits():
+    names = {name for name, _, _ in lb.BODIES} | set(lb.BLOCK_ROW_IDS)
+    assert names <= set(lb.TAMIL_NAMES)
+    assert all(len(tamil) <= 24 for tamil in lb.TAMIL_NAMES.values())
+    # Two bodies sharing a spelling would be indistinguishable in a list.
+    assert len(set(lb.TAMIL_NAMES.values())) == len(lb.TAMIL_NAMES)
+
+
+def test_display_name_only_changes_for_tamil():
+    assert lb.display_name("Ooty", "ta") == lb.TAMIL_NAMES["Ooty"]
+    assert lb.display_name("Ooty", "en") == "Ooty"
+    assert lb.display_name("Unknown", "ta") == "Unknown"

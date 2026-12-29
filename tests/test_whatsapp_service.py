@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from app.services import messages
+from app.services import local_bodies, messages
 from app.services import whatsapp_service as ws
 
 TO = "919800000000"
@@ -127,3 +127,25 @@ async def test_dry_run_logs_instead_of_sending(monkeypatch, caplog):
         )
     assert result["messages"][0]["id"].startswith("wamid.DRYRUN")
     assert "DRY RUN" in caplog.text
+
+
+@pytest.mark.parametrize("language", ["en", "ta"])
+async def test_local_body_names_follow_language(sent, language):
+    def titles():
+        rows = payload_of(sent)["interactive"]["action"]["sections"][0]["rows"]
+        return [row["title"] for row in rows]
+
+    ooty = "Ooty" if language == "en" else local_bodies.TAMIL_NAMES["Ooty"]
+    await ws.send_block_menu(TO, language, "village")
+    assert ooty in titles()
+    await ws.send_local_body_menu(TO, language, "municipality")
+    assert ooty in titles()
+
+
+async def test_voice_question_and_audio(sent):
+    await ws.send_voice_question(TO, "en")
+    inter = payload_of(sent)["interactive"]
+    assert inter["body"]["text"] == messages.VOICE_QUESTION["en"]["body"]
+    await ws.send_audio_message(TO, {"id": "m"})
+    assert payload_of(sent)["type"] == "audio"
+    assert payload_of(sent)["audio"] == {"id": "m"}

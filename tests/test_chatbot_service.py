@@ -53,7 +53,9 @@ def test_custom_complaint_flow():
     assert say("6")["type"] == "text"
     assert cm.get_state(U) == S.WAITING_FOR_CUSTOM_COMPLAINT
     assert say("")["type"] == "text"
-    assert say("dead dog on road")["type"] == "local_body_type_menu"
+    assert say("dead dog on road")["type"] == "voice_question"
+    assert say("maybe")["type"] == "voice_question"
+    assert say("no")["type"] == "local_body_type_menu"
     assert cm.get_data_value(U, "custom_complaint") == "dead dog on road"
 
 
@@ -200,3 +202,52 @@ def test_build_receipt_custom_and_fallback():
         "en", "R", {"custom_complaint": "my text"}
     )
     assert "canon" in cb.build_receipt("en", "R", {"complaint_type": "canon"})
+
+
+def test_typed_tamil_names_are_stored_in_english():
+    cm.set_language(U, "ta")
+    cm.set_state(U, S.WAITING_FOR_BLOCK)
+    cm.save_data(U, "local_body_type", lb.VILLAGE)
+    assert say(lb.TAMIL_NAMES["Ooty"])["type"] == "local_body_menu"
+    assert cm.get_data_value(U, "local_body_block") == "Ooty"
+    assert say(lb.TAMIL_NAMES["Sholur"])["type"] == "local_body_menu"
+    assert say(lb.TAMIL_NAMES["Thuneri"])["type"] == "text"
+    assert cm.get_data_value(U, "local_body") == "Thuneri"
+
+
+def test_receipt_shows_tamil_name_only_in_tamil():
+    complaint = {"complaint_choice": "1", "local_body": "Ooty", "ward_number": "4"}
+    assert lb.TAMIL_NAMES["Ooty"] in cb.build_receipt("ta", "R", complaint)
+    assert "Ooty, Ward 4" in cb.build_receipt("en", "R", complaint)
+
+
+def test_only_one_voice_message_is_accepted():
+    to_complaint_menu()
+    say("6")
+    say("dead dog on road")
+    assert say("yes")["message"] == messages.t("en", "ask_voice")
+    assert say("what?")["message"] == messages.t("en", "ask_voice")
+
+    assert cb.process_voice_message(U, "u/a.ogg")["type"] == "local_body_type_menu"
+
+    second = cb.process_voice_message(U, "u/b.ogg")
+    assert second["message"] == messages.t("en", "voice_limit")
+    assert cb.voice_messages(U) == ["u/a.ogg"]
+
+
+def test_voice_can_replace_typing_but_not_other_steps():
+    refused = cb.process_voice_message(U, "u/a.ogg")
+    assert refused["message"] == messages.t("en", "voice_not_now")
+
+    to_complaint_menu()
+    say("6")
+    assert cb.process_voice_message(U, "u/a.ogg")["type"] == "local_body_type_menu"
+    receipt = cb.build_receipt("en", "R", cb.get_completed_complaint(U))
+    assert messages.t("en", "receipt_voice") in receipt
+
+
+def test_voice_limit_resets_for_a_new_complaint():
+    cm.save_data(U, "voice_media_ids", ["u/a.ogg"])
+    cm.set_state(U, S.COMPLETED)
+    say("hi")
+    assert cb.voice_messages(U) == []

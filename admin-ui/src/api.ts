@@ -96,6 +96,7 @@ export type Complaint = {
   latitude: number | null;
   longitude: number | null;
   photo_url: string | null;
+  voice_urls: string[];
   status: string;
   officer_status: string;
   officer_id: number | null;
@@ -105,6 +106,7 @@ export type Complaint = {
   resolved_at: string | null;
   resolved_photo_url: string | null;
   rejection_reason: string | null;
+  officer_reply: string | null;
 
 };
 

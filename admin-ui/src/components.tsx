@@ -144,3 +144,23 @@ export function Photo({ path }: { path: string | null }) {
     </a>
   );
 }
+
+export function Voice({ path }: { path: string }) {
+  // A bare WhatsApp media id (no folder) means the upload to storage failed.
+  const stored = path.includes("/");
+  const { data, error, loading } = useApi<{ url: string }>(
+    stored ? "/photo-url" : "/auth",
+    stored ? { path } : {},
+  );
+
+  if (!stored) return <div className="muted mono">{path} (not in storage)</div>;
+  if (loading) return <div className="muted">Loading voice message…</div>;
+  if (error || !data || !("url" in data))
+    return <div className="error">Voice message unavailable</div>;
+
+  return (
+    <div>
+      <audio controls preload="none" src={data.url} />
+    </div>
+  );
+}

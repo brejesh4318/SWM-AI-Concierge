@@ -90,6 +90,7 @@ async def save_complaint(
         latitude=_number(complaint.get("latitude")),
         longitude=_number(complaint.get("longitude")),
         photo_url=complaint.get("photo_media_id"),
+        voice_urls=complaint.get("voice_media_ids") or None,
         status="new",
     )
 
@@ -298,6 +299,7 @@ async def mark_resolved(
     session: AsyncSession,
     complaint: Complaint,
     photo_path: str | None,
+    officer_reply: str | None = None,
 ) -> Complaint:
     """Record that the officer has resolved a complaint.
 
@@ -305,6 +307,7 @@ async def mark_resolved(
         session: An open database session.
         complaint: The complaint being resolved.
         photo_path: Storage path of the officer's proof photo, if any.
+        officer_reply: What the officer wrote, if anything.
 
     Returns:
         The updated Complaint.
@@ -314,6 +317,7 @@ async def mark_resolved(
     complaint.status = "resolved"
     complaint.resolved_at = datetime.now(timezone.utc)
     complaint.resolved_photo_url = photo_path
+    complaint.officer_reply = officer_reply
 
     await session.commit()
 

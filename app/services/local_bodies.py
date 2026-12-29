@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """The Nilgiris local bodies, and the paging needed to list them.
 
-Source: "SWM - The Nilgiris (Responses)" form export.  Names are kept
-in Latin script for both languages, because these are official place
-names and transliterating them is not something to guess at.
+Source: "SWM - The Nilgiris (Responses)" form export.  BODIES holds
+the English names, which are what gets stored and matched to officers.
+TAMIL_NAMES is only for showing (and reading) names in Tamil.
 
 A WhatsApp list message allows at most 10 rows in total, so the data
 cannot always be shown in one go:
@@ -113,6 +113,95 @@ BODIES = (
     # ("Nellakottai", VILLAGE, "Gudalur"),
     # ("Sreemadurai", VILLAGE, "Gudalur"),
 )
+
+
+# Tamil spellings of every body and block, including those currently
+# switched off above. Display only: never store these. WhatsApp allows
+# at most 24 characters in a list row title.
+TAMIL_NAMES = {
+    "Ooty": "உதகை",
+    "Coonoor": "குன்னூர்",
+    "Kotagiri": "கோத்தகிரி",
+    "Gudalur": "கூடலூர்",
+    "Nelliyalam": "நெல்லியாளம்",
+    "Bikkatty": "பிக்கட்டி",
+    "Sholur": "சோலூர்",
+    "Naduvattam": "நடுவட்டம்",
+    "Kilkundah Town": "கீழ்குந்தா",
+    "Ketti": "கேத்தி",
+    "Adigaratty": "அதிகரட்டி",
+    "Hulical": "உலிக்கல்",
+    "Devarshola": "தேவர்சோலை",
+    "Ovalley Town": "ஓவேலி",
+    "Jegathala": "ஜெகதளா",
+    "Balacola": "பாலகொலா",
+    "Doddabetta": "தொட்டபெட்டா",
+    "Ebbanad": "எப்பநாடு",
+    "Hullathy": "உல்லத்தி",
+    "Ithalar": "இத்தலார்",
+    "Kadanad": "கடநாடு",
+    "Kagguchi": "கக்குச்சி",
+    "Kookal": "கூக்கல்",
+    "Kundha": "குந்தா",
+    "Mulligoor": "முள்ளிகூர்",
+    "Nanjanad": "நஞ்சநாடு",
+    "Thummanatty": "தும்மனட்டி",
+    "Thuneri": "தூனேரி",
+    "Aracode": "அரக்கோடு",
+    "Denad": "தேனாடு",
+    "Kadinamala": "கடினமாலா",
+    "Kengarai": "கெங்கரை",
+    "Kodanad": "கோடநாடு",
+    "Kunjapani": "குஞ்சப்பனை",
+    "Naduhatty": "நடுஹட்டி",
+    "Nedugula": "நெடுகுளா",
+    "Thengumarahada": "தெங்குமரஹாடா",
+    "Jackanarai": "ஜக்கனாரை",
+    "Konavakarai": "கோணவக்கரை",
+    "Bandhisholai": "பந்திசோலை",
+    "Bearhatty": "பேரட்டி",
+    "Burliyar": "பர்லியார்",
+    "Melur": "மேலூர்",
+    "Hubbathalai": "உபதலை",
+    "Yedapalli": "எடப்பள்ளி",
+    "Cherangode": "சேரங்கோடு",
+    "Masinagudi": "மசினகுடி",
+    "Mudhumalai": "முதுமலை",
+    "Nellakottai": "நெலாக்கோட்டை",
+    "Sreemadurai": "ஸ்ரீமதுரை",
+}
+
+
+def display_name(name: str, language: str) -> str:
+    """The name of a local body or block as the user should see it.
+
+    Args:
+        name: The stored English name.
+        language: The user's language code.
+
+    Returns:
+        The Tamil spelling for Tamil users if there is one, otherwise
+        the name unchanged.
+    """
+    if language == "ta":
+        return TAMIL_NAMES.get(name, name)
+
+    return name
+
+
+def matches(name: str, typed: str) -> bool:
+    """Say whether typed text is this name, in English or Tamil.
+
+    Args:
+        name: The stored English name.
+        typed: The text the user typed.
+
+    Returns:
+        True if the text is either spelling, ignoring case.
+    """
+    typed = typed.strip().lower()
+
+    return typed in (name.lower(), TAMIL_NAMES.get(name))
 
 
 def row_id(index: int) -> str:

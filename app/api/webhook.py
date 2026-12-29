@@ -16,6 +16,7 @@ from app.services.officer_service import (
 )
 
 from app.state.conversation_manager import get_state, load_user, persist_user
+from app.state.conversation_state import ConversationState
 
 
 from dotenv import load_dotenv
@@ -37,6 +38,8 @@ from app.services.chatbot_service import (
     process_location_message,
     process_photo_message,
     process_text_message,
+    process_voice_message,
+    refuse_voice,
 )
 
 from app.services.storage import save_whatsapp_photo
@@ -48,6 +51,7 @@ from app.services.whatsapp_service import (
     send_local_body_type_menu,
     send_photo_question,
     send_text_message,
+    send_voice_question,
 )
 
 load_dotenv()
@@ -446,6 +450,27 @@ async def _process(data: dict, session=None):
                         ],
                     )
 
+                elif reply_id in ("voice_yes", "voice_no"):
+
+                    if get_state(sender) in (
+                        ConversationState.ASKING_FOR_VOICE,
+                        ConversationState.WAITING_FOR_VOICE,
+                    ):
+                        result = process_text_message(
+                            user_id=sender,
+                            message=reply_id.removeprefix("voice_"),
+                        )
+                    else:
+                        # An old button, tapped after moving on. Passing it
+                        # on would answer whatever is being asked now.
+                        result = {
+                            "type": "text",
+                            "message": messages.t(
+                                language_of(sender),
+                                "invalid_option",
+                            ),
+                        }
+
                 elif reply_id == "photo_yes":
 
                     result = process_text_message(
@@ -563,6 +588,46 @@ async def _process(data: dict, session=None):
                 }
 
         # ----------------------------------------
+        # VOICE MESSAGE
+        # ----------------------------------------
+
+        elif message_type == "audio":
+
+            media_id = (message.get("audio") or {}).get("id")
+
+            result = refuse_voice(sender)
+
+            if result is None and not media_id:
+
+                result = {
+                    "type": "text",
+                    "message": messages.t(
+                        language_of(sender),
+                        "voice_unreadable",
+                    ),
+                }
+
+            elif result is None:
+
+                try:
+                    voice_path = await save_whatsapp_photo(
+                        media_id,
+                        sender,
+                    )
+                except Exception:
+                    # Keep the complaint flowing; the media ID is still stored.
+                    logger.exception(
+                        "Could not store voice message %s; keeping the media id",
+                        media_id,
+                    )
+                    voice_path = media_id
+
+                result = process_voice_message(
+                    user_id=sender,
+                    media_id=voice_path,
+                )
+
+        # ----------------------------------------
         # UNSUPPORTED MESSAGE
         # ----------------------------------------
 
@@ -631,6 +696,13 @@ async def _process(data: dict, session=None):
                 body_type=context["body_type"],
                 block=context["block"],
                 offset=context["offset"],
+            )
+
+        elif result_type == "voice_question":
+
+            await send_voice_question(
+                recipient_phone=sender,
+                language=language,
             )
 
         elif result_type == "photo_question":

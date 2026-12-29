@@ -3,6 +3,10 @@ import os
 # Must be set before any app module is imported.
 os.environ.setdefault("DATABASE_URL", "postgresql://u:p@localhost/test")
 os.environ["VERIFY_TOKEN"] = "verify-me"
+# Dummies, so tests neither need nor use the real keys in .env.
+os.environ["SUPABASE_URL"] = "https://supabase.test"
+os.environ["SUPABASE_SECRET_KEY"] = "test-key"
+os.environ["WHATSAPP_ACCESS_TOKEN"] = "test-token"
 
 import pytest
 import pytest_asyncio

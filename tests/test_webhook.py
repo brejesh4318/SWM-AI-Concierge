@@ -53,6 +53,7 @@ def senders(monkeypatch):
         "send_local_body_type_menu",
         "send_photo_question",
         "send_text_message",
+        "send_voice_question",
     ]
     mocks = {}
     for n in names:
@@ -358,3 +359,50 @@ def test_post_officer_non_reply_is_treated_as_citizen(post_env, monkeypatch):
     )
     TestClient(app).post("/webhook", json=envelope(text("hi")))
     post_env["process"].assert_awaited_once()
+
+
+# ---------- voice messages ----------
+
+
+def voice(mid):
+    return {"from": U, "id": "w", "type": "audio", "audio": {"id": mid}}
+
+
+async def test_voice_flow_stores_one_and_refuses_the_second(senders, monkeypatch):
+    store = AsyncMock(side_effect=lambda media_id, user: f"{user}/{media_id}.ogg")
+    monkeypatch.setattr(webhook, "save_whatsapp_photo", store)
+    cm.set_state(U, S.WAITING_FOR_CUSTOM_COMPLAINT)
+
+    await webhook._process(envelope(text("Drain blocked")))
+    senders["send_voice_question"].assert_awaited_once()
+    await webhook._process(envelope(button_reply("voice_yes")))
+    await webhook._process(envelope(voice("a")))
+    senders["send_local_body_type_menu"].assert_awaited_once()
+
+    await webhook._process(envelope(voice("b")))
+    sent = senders["send_text_message"].await_args.kwargs["message"]
+    assert sent == messages.t("en", "voice_limit")
+    assert store.await_count == 1
+    assert cm.get_data_value(U, "voice_media_ids") == [f"{U}/a.ogg"]
+
+
+async def test_voice_storage_failure_keeps_media_id(senders, monkeypatch):
+    monkeypatch.setattr(
+        webhook, "save_whatsapp_photo", AsyncMock(side_effect=RuntimeError)
+    )
+    cm.set_state(U, S.WAITING_FOR_VOICE)
+    await webhook._process(envelope(voice("raw")))
+    assert cm.get_data_value(U, "voice_media_ids") == ["raw"]
+
+
+async def test_voice_without_id(senders):
+    cm.set_state(U, S.WAITING_FOR_VOICE)
+    await webhook._process(envelope({"from": U, "id": "w", "type": "audio"}))
+    sent = senders["send_text_message"].await_args.kwargs["message"]
+    assert sent == messages.t("en", "voice_unreadable")
+
+
+async def test_old_voice_button_does_not_answer_the_photo_question(senders):
+    cm.set_state(U, S.ASKING_FOR_PHOTO)
+    await webhook._process(envelope(button_reply("voice_no")))
+    assert cm.get_state(U) == S.ASKING_FOR_PHOTO

@@ -7,7 +7,7 @@ import {
   type TableInfo,
   type TableRows,
 } from "./api";
-import { BarList, Badge, Card, DayChart, fmtDate, Photo, Stat, Status } from "./components";
+import { BarList, Badge, Card, DayChart, fmtDate, Photo, Stat, Status, Voice } from "./components";
 import { useApi } from "./hooks";
 
 export type Filters = {
@@ -287,8 +287,16 @@ export function Complaints({ initial }: { initial: Filters }) {
                               <dd>{fmtDate(c.assigned_at)}</dd>
                               <dt>Photo</dt>
                               <dd><Photo path={c.photo_url} /></dd>
+                              <dt>Voice messages</dt>
+                              <dd>
+                                {c.voice_urls.length
+                                  ? c.voice_urls.map((path) => <Voice key={path} path={path} />)
+                                  : "—"}
+                              </dd>
                               <dt>Resolution photo</dt>
                               <dd><Photo path={c.resolved_photo_url} /></dd>
+                              <dt>Officer's reply</dt>
+                              <dd>{c.officer_reply ?? "—"}</dd>
                               <dt>Rejection reason</dt>
                               <dd>{c.rejection_reason ?? "—"}</dd>
 

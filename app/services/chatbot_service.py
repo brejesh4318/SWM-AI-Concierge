@@ -75,6 +75,20 @@ def _ask_language(user_id: str) -> dict:
     }
 
 
+YES_WORDS = {"yes", "y", "1", "ஆம்"}
+NO_WORDS = {"no", "n", "2", "இல்லை"}
+
+# Voice messages one citizen may attach to a single complaint.
+MAX_VOICE_MESSAGES = 1
+
+# Steps at which a voice message is accepted. The typing step is included
+# for people who would rather speak than type.
+VOICE_STATES = (
+    ConversationState.WAITING_FOR_CUSTOM_COMPLAINT,
+    ConversationState.ASKING_FOR_VOICE,
+    ConversationState.WAITING_FOR_VOICE,
+)
+
 WARD_PATTERN = re.compile(r"\d{1,4}")
 
 
@@ -448,7 +462,30 @@ def process_text_message(
             message,
         )
 
-        return _ask_local_body_type(user_id)
+        set_state(user_id, ConversationState.ASKING_FOR_VOICE)
+
+        return {"type": "voice_question"}
+
+    # ----------------------------------------
+    # VOICE QUESTION AND UPLOAD
+    # ----------------------------------------
+
+    if state in (
+        ConversationState.ASKING_FOR_VOICE,
+        ConversationState.WAITING_FOR_VOICE,
+    ):
+
+        if message.lower() in NO_WORDS:
+            return _ask_local_body_type(user_id)
+
+        if state == ConversationState.WAITING_FOR_VOICE:
+            return _text(user_id, "ask_voice")
+
+        if message.lower() in YES_WORDS:
+            set_state(user_id, ConversationState.WAITING_FOR_VOICE)
+            return _text(user_id, "ask_voice")
+
+        return {"type": "voice_question"}
 
     # ----------------------------------------
     # LOCAL BODY TYPE
@@ -481,7 +518,7 @@ def process_text_message(
         )
 
         for block in local_bodies.blocks(body_type):
-            if message.lower() == block.lower():
+            if local_bodies.matches(block, message):
                 return select_block(user_id, block)
 
         return {
@@ -500,8 +537,9 @@ def process_text_message(
             context["body_type"],
             context["block"],
         ):
-            if message.lower() == (
-                local_bodies.get(index)["name"].lower()
+            if local_bodies.matches(
+                local_bodies.get(index)["name"],
+                message,
             ):
                 return select_local_body(user_id, index)
 
@@ -565,12 +603,7 @@ def process_text_message(
 
         normalized = message.lower()
 
-        if normalized in {
-            "yes",
-            "y",
-            "1",
-            "ஆம்",
-        }:
+        if normalized in YES_WORDS:
 
             set_state(
                 user_id,
@@ -579,12 +612,7 @@ def process_text_message(
 
             return _text(user_id, "ask_photo_upload")
 
-        if normalized in {
-            "no",
-            "n",
-            "2",
-            "இல்லை",
-        }:
+        if normalized in NO_WORDS:
 
             set_state(
                 user_id,
@@ -671,6 +699,64 @@ def process_location_message(
     return {
         "type": "photo_question",
     }
+
+
+def voice_messages(user_id: str) -> list:
+    """The voice messages attached to the current complaint so far."""
+
+    return get_data_value(user_id, "voice_media_ids") or []
+
+
+def refuse_voice(user_id: str) -> dict | None:
+    """Say why a voice message cannot be taken right now, if it cannot.
+
+    Checked before downloading, so refused recordings are never stored.
+
+    Args:
+        user_id: The user's phone number.
+
+    Returns:
+        A 'text' result explaining the refusal, or None if the voice
+        message is welcome.
+    """
+
+    if len(voice_messages(user_id)) >= MAX_VOICE_MESSAGES:
+        return _text(user_id, "voice_limit")
+
+    if get_state(user_id) not in VOICE_STATES:
+        return _text(user_id, "voice_not_now")
+
+    return None
+
+
+def process_voice_message(
+    user_id: str,
+    media_id: str,
+) -> dict:
+    """Attach a voice message to the complaint being filed.
+
+    Args:
+        user_id: The user's phone number.
+        media_id: Storage path of the recording, or its WhatsApp media ID
+            if it could not be stored.
+
+    Returns:
+        The local body type step, or a 'text' refusal.
+    """
+
+    refusal = refuse_voice(user_id)
+
+    if refusal:
+        return refusal
+
+    # A new list, so the change is noticed when the row is saved.
+    save_data(
+        user_id,
+        "voice_media_ids",
+        [*voice_messages(user_id), media_id],
+    )
+
+    return _ask_local_body_type(user_id)
 
 
 def process_photo_message(
@@ -785,6 +871,9 @@ def build_receipt(
 
     what = complaint.get("custom_complaint") or ""
 
+    if not what and complaint.get("voice_media_ids"):
+        what = messages.t(language, "receipt_voice")
+
     if not what:
         what = localised_complaint(
             language,
@@ -806,7 +895,10 @@ def build_receipt(
     if local_body and ward:
         lines.append(
             messages.t(language, "receipt_where").format(
-                local_body=local_body,
+                local_body=local_bodies.display_name(
+                    local_body,
+                    language,
+                ),
                 ward=ward,
             )
         )
